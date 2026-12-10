@@ -1,6 +1,8 @@
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Compass, Cpu, Globe2, Radio, Satellite, ShieldCheck } from 'lucide-react';
 import { ChaptersPart1 } from './chapters/ChaptersPart1';
 import { ChaptersPart2 } from './chapters/ChaptersPart2';
+import { GlossaryModal } from './components/common/GlossaryModal';
 import {
   CHAPTER_NAV_ITEMS,
   DesktopSidebar,
@@ -13,14 +15,42 @@ const CHAPTER_ICONS = [Compass, Cpu, Globe2, Radio, ShieldCheck, Satellite];
 
 export function App() {
   const { activeId, progress } = useScrollNavigation();
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
+
+  const handleOpenGlossary = useCallback(() => setGlossaryOpen(true), []);
+  const handleCloseGlossary = useCallback(() => setGlossaryOpen(false), []);
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.isComposing) {
+        event.preventDefault();
+        setGlossaryOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
 
   return (
     <div id="top" className="min-h-screen bg-[#070B14] text-[#E2E8F0]">
       {/* 桌面端固定左侧导航目录 */}
-      <DesktopSidebar activeId={activeId} progress={progress} />
+      <DesktopSidebar
+        activeId={activeId}
+        progress={progress}
+        glossaryOpen={glossaryOpen}
+        onOpenGlossary={handleOpenGlossary}
+      />
 
       {/* 移动端吸顶栏与抽屉目录 */}
-      <MobileTopBar activeId={activeId} progress={progress} />
+      <MobileTopBar
+        activeId={activeId}
+        progress={progress}
+        glossaryOpen={glossaryOpen}
+        onOpenGlossary={handleOpenGlossary}
+      />
+
+      {/* 独立挂载的离线中英术语速查弹窗 */}
+      <GlossaryModal open={glossaryOpen} onClose={handleCloseGlossary} />
 
       {/* 主内容流 */}
       <main className="lg:pl-[264px]">
