@@ -100,6 +100,117 @@ describe('AC-MATH-01: trilateration.ts 伪距与高斯-牛顿求解器', () => {
     expect(Number.isFinite(singular.finalEstimate.x)).toBe(true);
     expect(Number.isFinite(singular.finalEstimate.clockBiasNs)).toBe(true);
   });
+
+  it('边界场景 1（卫星数不足）：2D 空星/单星与 3D 三星均安全返回 underdetermined 且无 NaN', () => {
+    const empty2d = solveTrilateration2D({
+      satellites: [],
+      trueReceiver: { x: 100, y: -50 },
+      trueClockBiasNs: 500,
+      initialGuess: { x: 0, y: 0 },
+    });
+    expect(empty2d.status).toBe('underdetermined');
+    expect(empty2d.steps.length).toBe(1);
+    expect(Number.isFinite(empty2d.positionErrorM)).toBe(true);
+    expect(Number.isFinite(empty2d.residualRmsM)).toBe(true);
+
+    const single2d = solveTrilateration2D({
+      satellites: [{ id: 'S1', x: -1800, y: 1200 }],
+      trueReceiver: { x: 100, y: -50 },
+      trueClockBiasNs: 500,
+      initialGuess: { x: 0, y: 0 },
+    });
+    expect(single2d.status).toBe('underdetermined');
+    expect(single2d.steps.length).toBe(1);
+    expect(Number.isFinite(single2d.positionErrorM)).toBe(true);
+    expect(Number.isFinite(single2d.residualRmsM)).toBe(true);
+
+    const under3d = solveTrilateration3D({
+      satellites: [
+        { id: 'G1', x: 15_600_000, y: 7_540_000, z: 20_140_000 },
+        { id: 'G2', x: 18_760_000, y: 2_750_000, z: 18_610_000 },
+        { id: 'G3', x: 17_610_000, y: 14_630_000, z: 13_480_000 },
+      ],
+      trueReceiver: { x: -2_170_000, y: 4_390_000, z: 4_070_000 },
+      trueClockBiasNs: 1200,
+      initialGuess: { x: 0, y: 0, z: 0 },
+    });
+    expect(under3d.status).toBe('underdetermined');
+    expect(under3d.iterations).toBe(0);
+    expect(Number.isFinite(under3d.positionErrorM)).toBe(true);
+    expect(Number.isFinite(under3d.clockErrorNs)).toBe(true);
+  });
+
+  it('边界场景 2（奇异矩阵）：初值与卫星重合及 3D 共面等距构型均返回 singular 且数值有限', () => {
+    const coincident2d = solveTrilateration2D({
+      satellites: [
+        { id: 'S1', x: -2000, y: 1500 },
+        { id: 'S2', x: 2200, y: 1200 },
+        { id: 'S3', x: 100, y: -2400 },
+      ],
+      trueReceiver: { x: 0, y: 0 },
+      trueClockBiasNs: 800,
+      initialGuess: { x: -2000, y: 1500 }, // 与 S1 完全重合导致 rhoHat = 0
+    });
+    expect(coincident2d.status).toBe('singular');
+    expect(Number.isFinite(coincident2d.finalEstimate.x)).toBe(true);
+    expect(Number.isFinite(coincident2d.finalEstimate.y)).toBe(true);
+
+    // 4 颗卫星在 z = 20,000 km 平面上对称等距，dz/rho 恒定导致设计矩阵列相关（秩亏）
+    const coplanar3d = solveTrilateration3D({
+      satellites: [
+        { id: 'G1', x: 10_000_000, y: 0, z: 20_000_000 },
+        { id: 'G2', x: -10_000_000, y: 0, z: 20_000_000 },
+        { id: 'G3', x: 0, y: 10_000_000, z: 20_000_000 },
+        { id: 'G4', x: 0, y: -10_000_000, z: 20_000_000 },
+      ],
+      trueReceiver: { x: 0, y: 0, z: 0 },
+      trueClockBiasNs: 500,
+      initialGuess: { x: 0, y: 0, z: 0 },
+    });
+    expect(coplanar3d.status).toBe('singular');
+    expect(Number.isFinite(coplanar3d.estimate.x)).toBe(true);
+    expect(Number.isFinite(coplanar3d.estimate.clockBiasNs)).toBe(true);
+  });
+
+  it('边界场景 3（大钟差收敛）：±1 ms 毫秒级极端钟差在 2D/3D 求解器下均稳定收敛至亚毫米级', () => {
+    const sats2d = [
+      { id: 'S1', x: -18_000_000, y: 15_000_000 },
+      { id: 'S2', x: 20_000_000, y: 12_000_000 },
+      { id: 'S3', x: -2_000_000, y: -21_000_000 },
+      { id: 'S4', x: 17_000_000, y: -14_000_000 },
+    ];
+
+    for (const biasNs of [1_000_000, -1_000_000]) {
+      const res2d = solveTrilateration2D({
+        satellites: sats2d,
+        trueReceiver: { x: 120_000, y: -80_000 },
+        trueClockBiasNs: biasNs, // ±1 ms (~±299.8 km)
+        initialGuess: { x: 0, y: 0, clockBiasM: 0 },
+        noiseSigmaM: 0,
+      });
+      expect(res2d.status).toBe('converged');
+      expect(res2d.steps.length - 1).toBeLessThanOrEqual(15);
+      expect(res2d.positionErrorM).toBeLessThan(1e-3);
+      expect(Math.abs(res2d.clockErrorNs)).toBeLessThan(1e-2);
+    }
+
+    const res3d = solveTrilateration3D({
+      satellites: [
+        { id: 'G1', x: 15_600_000, y: 7_540_000, z: 20_140_000 },
+        { id: 'G2', x: 18_760_000, y: 2_750_000, z: 18_610_000 },
+        { id: 'G3', x: 17_610_000, y: 14_630_000, z: 13_480_000 },
+        { id: 'G4', x: 19_170_000, y: 610_000, z: 18_390_000 },
+        { id: 'G5', x: -11_200_000, y: 19_400_000, z: 14_200_000 },
+      ],
+      trueReceiver: { x: -2_170_000, y: 4_390_000, z: 4_070_000 },
+      trueClockBiasNs: 1_000_000, // +1 ms
+      initialGuess: { x: -1_500_000, y: 4_000_000, z: 3_800_000, clockBiasM: 0 },
+    });
+    expect(res3d.status).toBe('converged');
+    expect(res3d.iterations).toBeLessThanOrEqual(15);
+    expect(res3d.positionErrorM).toBeLessThan(1e-3);
+    expect(Math.abs(res3d.clockErrorNs)).toBeLessThan(1e-2);
+  });
 });
 
 describe('AC-MATH-02: dop.ts 空间几何与 DOP 矩阵计算', () => {

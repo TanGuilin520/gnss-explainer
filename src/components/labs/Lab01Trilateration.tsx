@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FastForward, Play, Plus, RotateCcw, StepForward, Trash2 } from 'lucide-react';
+import { Check, Copy, FastForward, Play, Plus, RotateCcw, StepForward, Trash2 } from 'lucide-react';
 import { LAB01_PRESETS, type Lab01Preset } from '../../data/presets';
 import { prepareHiDpiCanvas, useElementSize } from '../../hooks/useCanvasSize';
 import { solveTrilateration2D, type Sat2D } from '../../sim/trilateration';
@@ -36,6 +36,20 @@ export function Lab01Trilateration() {
   const { width: wrapW } = useElementSize(canvasWrapRef);
   const dragRef = useRef<DragTarget>(null);
   const [hoverLabel, setHoverLabel] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const applyPreset = useCallback((preset: Lab01Preset) => {
     setActivePresetId(preset.id);
@@ -422,6 +436,110 @@ export function Lab01Trilateration() {
 
   const currentPosErr = Math.hypot(currentStep.x - trueReceiver.x, currentStep.y - trueReceiver.y);
 
+  const telemetryItems = useMemo(() => {
+    const orbital = scaleMode === 'orbital';
+    const posErrValue =
+      result.status === 'underdetermined' ? '—' : formatDist(currentPosErr, orbital);
+    const estClockValue =
+      result.status === 'underdetermined' || result.status === 'singular'
+        ? '—'
+        : `${currentStep.clockBiasNs >= 0 ? '+' : ''}${currentStep.clockBiasNs.toFixed(1)} ns`;
+    const posErrTone: 'emerald' | 'cyan' | 'amber' =
+      currentPosErr < 1 ? 'emerald' : currentPosErr < 50 ? 'cyan' : 'amber';
+
+    return [
+      {
+        label: '求解器状态',
+        value: statusMeta.label,
+        sub: `第 ${currentStep.k} / ${maxIterIdx} 步`,
+        tone: statusMeta.tone,
+      },
+      {
+        label: '当前定位误差',
+        value: posErrValue,
+        sub: `最终 ${formatDist(result.positionErrorM, orbital)}`,
+        tone: posErrTone,
+      },
+      {
+        label: '真实钟差 δtᵣ',
+        value: `${trueClockBiasNs >= 0 ? '+' : ''}${trueClockBiasNs.toFixed(0)} ns`,
+        sub: `等效 ${result.trueClockBiasM >= 0 ? '+' : ''}${result.trueClockBiasM.toFixed(1)} m`,
+        tone: 'amber' as const,
+      },
+      {
+        label: '解算钟差 δt̂ᵣ',
+        value: estClockValue,
+        sub: `等效 ${currentStep.clockBiasM >= 0 ? '+' : ''}${currentStep.clockBiasM.toFixed(1)} m`,
+        tone: 'cyan' as const,
+      },
+      {
+        label: '伪距残差 RMS',
+        value: formatDist(currentStep.residualRmsM, orbital),
+        sub: `卫星数 N = ${satellites.length}`,
+        tone: 'default' as const,
+      },
+    ];
+  }, [
+    scaleMode,
+    result.status,
+    result.positionErrorM,
+    result.trueClockBiasM,
+    currentPosErr,
+    currentStep,
+    maxIterIdx,
+    statusMeta.label,
+    statusMeta.tone,
+    trueClockBiasNs,
+    satellites.length,
+  ]);
+
+  const handleCopyTelemetry = useCallback(async () => {
+    const formatted = [
+      'LAB-01 伪距交会与高斯-牛顿迭代遥测读数',
+      ...telemetryItems.map((item) => `${item.label}: ${item.value}（${item.sub}）`),
+    ].join('\n');
+
+    let ok = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(formatted);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+
+    if (!ok && typeof document !== 'undefined') {
+      const textarea = document.createElement('textarea');
+      textarea.value = formatted;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      try {
+        textarea.select();
+        ok = document.execCommand('copy');
+      } catch {
+        ok = false;
+      } finally {
+        textarea.remove();
+      }
+    }
+
+    if (ok && isMountedRef.current) {
+      setCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (isMountedRef.current) {
+          setCopied(false);
+        }
+      }, 2500);
+    }
+  }, [telemetryItems]);
+
   return (
     <LabShell
       labId="LAB 01"
@@ -433,35 +551,47 @@ export function Lab01Trilateration() {
       onSelectPreset={handleSelectPreset}
       onReset={handleReset}
       telemetry={
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-          <TelemetryCard label="求解器状态" value={statusMeta.label} sub={`第 ${currentStep.k} / ${maxIterIdx} 步`} tone={statusMeta.tone} />
-          <TelemetryCard
-            label="当前定位误差"
-            value={result.status === 'underdetermined' ? '—' : formatDist(currentPosErr, scaleMode === 'orbital')}
-            sub={`最终 ${formatDist(result.positionErrorM, scaleMode === 'orbital')}`}
-            tone={currentPosErr < 1 ? 'emerald' : currentPosErr < 50 ? 'cyan' : 'amber'}
-          />
-          <TelemetryCard
-            label="真实钟差 δtᵣ"
-            value={`${trueClockBiasNs >= 0 ? '+' : ''}${trueClockBiasNs.toFixed(0)} ns`}
-            sub={`等效 ${result.trueClockBiasM >= 0 ? '+' : ''}${result.trueClockBiasM.toFixed(1)} m`}
-            tone="amber"
-          />
-          <TelemetryCard
-            label="解算钟差 δt̂ᵣ"
-            value={
-              result.status === 'underdetermined' || result.status === 'singular'
-                ? '—'
-                : `${currentStep.clockBiasNs >= 0 ? '+' : ''}${currentStep.clockBiasNs.toFixed(1)} ns`
-            }
-            sub={`等效 ${currentStep.clockBiasM >= 0 ? '+' : ''}${currentStep.clockBiasM.toFixed(1)} m`}
-            tone="cyan"
-          />
-          <TelemetryCard
-            label="伪距残差 RMS"
-            value={formatDist(currentStep.residualRmsM, scaleMode === 'orbital')}
-            sub={`卫星数 N = ${satellites.length}`}
-          />
+        <div className="space-y-2.5">
+          {/* 仅 LAB 01 局部遥测操作栏（按当前改动范围约束不上提至 LabShell） */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono-num text-[11px] font-medium tracking-wider text-slate-400 uppercase">
+              实时遥测读数
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyTelemetry()}
+              data-testid="lab-01-copy-telemetry"
+              aria-live="polite"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                copied
+                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                  : 'border-slate-700 bg-[#162033] text-slate-200 hover:border-sky-500/60 hover:text-sky-200'
+              }`}
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-300" />
+                  已复制
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  复制当前遥测读数
+                </>
+              )}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+            {telemetryItems.map((item) => (
+              <TelemetryCard
+                key={item.label}
+                label={item.label}
+                value={item.value}
+                sub={item.sub}
+                tone={item.tone}
+              />
+            ))}
+          </div>
         </div>
       }
     >
