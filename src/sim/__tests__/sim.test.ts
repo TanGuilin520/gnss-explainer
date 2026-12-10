@@ -113,6 +113,17 @@ describe('AC-MATH-01: trilateration.ts 伪距与高斯-牛顿求解器', () => {
     expect(Number.isFinite(empty2d.positionErrorM)).toBe(true);
     expect(Number.isFinite(empty2d.residualRmsM)).toBe(true);
 
+    const single2d = solveTrilateration2D({
+      satellites: [{ id: 'S1', x: -1800, y: 1200 }],
+      trueReceiver: { x: 100, y: -50 },
+      trueClockBiasNs: 500,
+      initialGuess: { x: 0, y: 0 },
+    });
+    expect(single2d.status).toBe('underdetermined');
+    expect(single2d.steps.length).toBe(1);
+    expect(Number.isFinite(single2d.positionErrorM)).toBe(true);
+    expect(Number.isFinite(single2d.residualRmsM)).toBe(true);
+
     const under3d = solveTrilateration3D({
       satellites: [
         { id: 'G1', x: 15_600_000, y: 7_540_000, z: 20_140_000 },
