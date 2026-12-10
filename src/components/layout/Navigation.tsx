@@ -1,5 +1,40 @@
 import { useEffect, useState } from 'react';
-import { Compass, Menu, Satellite, X } from 'lucide-react';
+import { BookOpen, Compass, Menu, Satellite, X } from 'lucide-react';
+import { GLOSSARY_TERMS, GlossaryModal } from '../common/GlossaryModal';
+
+// 桌面侧边栏与移动端顶栏共享同一份术语弹窗开关状态，避免重复挂载双弹窗
+let glossaryOpenState = false;
+const glossaryListeners = new Set<(open: boolean) => void>();
+
+function setGlossaryOpen(next: boolean | ((prev: boolean) => boolean)) {
+  const resolved = typeof next === 'function' ? next(glossaryOpenState) : next;
+  if (resolved === glossaryOpenState) return;
+  glossaryOpenState = resolved;
+  glossaryListeners.forEach((listener) => listener(glossaryOpenState));
+}
+
+const openGlossary = () => setGlossaryOpen(true);
+const closeGlossary = () => setGlossaryOpen(false);
+const toggleGlossary = () => setGlossaryOpen((prev) => !prev);
+
+function useGlossaryModalState() {
+  const [open, setOpen] = useState<boolean>(glossaryOpenState);
+
+  useEffect(() => {
+    glossaryListeners.add(setOpen);
+    setOpen(glossaryOpenState);
+    return () => {
+      glossaryListeners.delete(setOpen);
+    };
+  }, []);
+
+  return {
+    glossaryOpen: open,
+    openGlossary,
+    closeGlossary,
+    toggleGlossary,
+  };
+}
 
 export interface ChapterNavItem {
   id: string;
@@ -104,95 +139,130 @@ interface SidebarProps {
 }
 
 export function DesktopSidebar({ activeId, progress }: SidebarProps) {
+  const { glossaryOpen, openGlossary, closeGlossary, toggleGlossary } = useGlossaryModalState();
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.isComposing) {
+        event.preventDefault();
+        toggleGlossary();
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, [toggleGlossary]);
+
   return (
-    <aside
-      aria-label="章节导航目录"
-      className="fixed top-0 left-0 z-30 hidden h-screen w-[264px] flex-col border-r border-slate-800/90 bg-[#080D19]/95 backdrop-blur lg:flex"
-    >
-      <div className="border-b border-slate-800/90 px-5 py-5">
-        <a href="#top" className="group flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-300 transition group-hover:bg-sky-500/20">
-            <Satellite className="h-5 w-5" />
+    <>
+      <aside
+        aria-label="章节导航目录"
+        className="fixed top-0 left-0 z-30 hidden h-screen w-[264px] flex-col border-r border-slate-800/90 bg-[#080D19]/95 backdrop-blur lg:flex"
+      >
+        <div className="border-b border-slate-800/90 px-5 py-5">
+          <a href="#top" className="group flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-500/40 bg-sky-500/10 text-sky-300 transition group-hover:bg-sky-500/20">
+              <Satellite className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-bold tracking-tight text-slate-100">GNSS 工程交互指南</div>
+              <div className="font-mono-num text-[11px] text-slate-400">WGS-84 · OFFLINE SIM</div>
+            </div>
+          </a>
+          <div className="mt-4">
+            <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+              <span>阅读进度</span>
+              <span className="font-mono-num text-sky-300" data-testid="desktop-progress">
+                {Math.round(progress)}%
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-[width] duration-150"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
           </div>
-          <div>
-            <div className="text-sm font-bold tracking-tight text-slate-100">GNSS 工程交互指南</div>
-            <div className="font-mono-num text-[11px] text-slate-400">WGS-84 · OFFLINE SIM</div>
+
+          <button
+            type="button"
+            onClick={openGlossary}
+            data-testid="glossary-open-desktop"
+            aria-haspopup="dialog"
+            aria-expanded={glossaryOpen}
+            className="mt-3.5 flex w-full items-center justify-between gap-2 rounded-xl border border-sky-500/35 bg-[#111C33] px-3 py-2 text-xs font-medium text-sky-200 transition hover:border-sky-400/70 hover:bg-sky-500/15 focus-visible:outline-2 focus-visible:outline-sky-400"
+          >
+            <span className="flex items-center gap-2">
+              <BookOpen className="h-3.5 w-3.5 text-sky-400" />
+              <span>中英术语速查</span>
+            </span>
+            <span className="font-mono-num rounded border border-slate-700 bg-[#0B1222] px-1.5 py-0.5 text-[10px] text-slate-400">
+              Ctrl K
+            </span>
+          </button>
+        </div>
+
+        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+          {CHAPTER_NAV_ITEMS.map((item) => {
+            const isActive = item.id === activeId;
+            return (
+              <div key={item.id} className="space-y-0.5">
+                <a
+                  href={`#${item.id}`}
+                  aria-current={isActive ? 'location' : undefined}
+                  className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
+                    isActive
+                      ? 'border border-sky-500/40 bg-sky-500/12 font-semibold text-sky-200'
+                      : 'border border-transparent text-slate-300 hover:bg-slate-800/60 hover:text-slate-100'
+                  }`}
+                >
+                  <span
+                    className={`font-mono-num text-[11px] ${isActive ? 'text-sky-400' : 'text-slate-500'}`}
+                  >
+                    {item.number}
+                  </span>
+                  <span className="truncate">{item.shortTitle}</span>
+                </a>
+                <a
+                  href={`#${item.labAnchor}`}
+                  className="font-mono-num ml-8 flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-slate-400 transition hover:bg-slate-800/50 hover:text-sky-300"
+                >
+                  <Compass className="h-3 w-3 text-slate-500" />
+                  {item.labId} 交互实验
+                </a>
+              </div>
+            );
+          })}
+
+          <div className="pt-3">
+            <a
+              href="#appendix-reference"
+              className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200"
+            >
+              <span className="font-mono-num text-[11px] text-slate-500">REF</span>
+              物理常数与 ICD 标准附录
+            </a>
           </div>
-        </a>
-        <div className="mt-4">
-          <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
-            <span>阅读进度</span>
-            <span className="font-mono-num text-sky-300" data-testid="desktop-progress">
-              {Math.round(progress)}%
+        </nav>
+
+        <div className="border-t border-slate-800/80 px-5 py-3 text-[11px] text-slate-500">
+          <div className="flex items-center justify-between">
+            <span>GPS · BDS-3 · GLO · GAL</span>
+            <span className="inline-flex items-center gap-1 text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              全离线仿真
             </span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-[width] duration-150"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
         </div>
-      </div>
+      </aside>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {CHAPTER_NAV_ITEMS.map((item) => {
-          const isActive = item.id === activeId;
-          return (
-            <div key={item.id} className="space-y-0.5">
-              <a
-                href={`#${item.id}`}
-                aria-current={isActive ? 'location' : undefined}
-                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${
-                  isActive
-                    ? 'border border-sky-500/40 bg-sky-500/12 font-semibold text-sky-200'
-                    : 'border border-transparent text-slate-300 hover:bg-slate-800/60 hover:text-slate-100'
-                }`}
-              >
-                <span
-                  className={`font-mono-num text-[11px] ${isActive ? 'text-sky-400' : 'text-slate-500'}`}
-                >
-                  {item.number}
-                </span>
-                <span className="truncate">{item.shortTitle}</span>
-              </a>
-              <a
-                href={`#${item.labAnchor}`}
-                className="font-mono-num ml-8 flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-slate-400 transition hover:bg-slate-800/50 hover:text-sky-300"
-              >
-                <Compass className="h-3 w-3 text-slate-500" />
-                {item.labId} 交互实验
-              </a>
-            </div>
-          );
-        })}
-
-        <div className="pt-3">
-          <a
-            href="#appendix-reference"
-            className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-400 transition hover:bg-slate-800/60 hover:text-slate-200"
-          >
-            <span className="font-mono-num text-[11px] text-slate-500">REF</span>
-            物理常数与 ICD 标准附录
-          </a>
-        </div>
-      </nav>
-
-      <div className="border-t border-slate-800/80 px-5 py-3 text-[11px] text-slate-500">
-        <div className="flex items-center justify-between">
-          <span>GPS · BDS-3 · GLO · GAL</span>
-          <span className="inline-flex items-center gap-1 text-emerald-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            全离线仿真
-          </span>
-        </div>
-      </div>
-    </aside>
+      <GlossaryModal open={glossaryOpen} onClose={closeGlossary} />
+    </>
   );
 }
 
 export function MobileTopBar({ activeId, progress }: SidebarProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { openGlossary } = useGlossaryModalState();
 
   return (
     <>
@@ -202,8 +272,18 @@ export function MobileTopBar({ activeId, progress }: SidebarProps) {
             <Satellite className="h-5 w-5 text-sky-400" />
             <span className="text-sm font-bold text-slate-100">GNSS 工程交互指南</span>
           </a>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <span className="font-mono-num text-xs text-sky-300">{Math.round(progress)}%</span>
+            <button
+              type="button"
+              onClick={openGlossary}
+              aria-label="打开 GNSS 中英术语速查"
+              data-testid="glossary-open-mobile"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-[#111C33] px-2.5 text-xs font-medium text-sky-200 transition hover:bg-sky-500/20"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-sky-400" />
+              <span>术语</span>
+            </button>
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -268,6 +348,23 @@ export function MobileTopBar({ activeId, progress }: SidebarProps) {
                   </div>
                 );
               })}
+              <div className="mt-3 border-t border-slate-800/90 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    openGlossary();
+                  }}
+                  data-testid="glossary-open-drawer"
+                  className="flex w-full items-center justify-between rounded-xl border border-sky-500/35 bg-[#111C33] px-3 py-2.5 text-xs font-medium text-sky-200 transition hover:bg-sky-500/15"
+                >
+                  <span className="flex items-center gap-2">
+                    <BookOpen className="h-4 w-4 text-sky-400" />
+                    <span>GNSS 中英术语速查</span>
+                  </span>
+                  <span className="font-mono-num text-[11px] text-sky-300">{GLOSSARY_TERMS.length} 条</span>
+                </button>
+              </div>
             </nav>
           </div>
         </div>
