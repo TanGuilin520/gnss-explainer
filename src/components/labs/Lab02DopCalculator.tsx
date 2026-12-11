@@ -199,7 +199,12 @@ export function Lab02DopCalculator() {
       {
         label: 'PDOP（三维位置）',
         value: dop.pdop !== null ? dop.pdop.toFixed(2) : '—',
-        sub: dop.sigma3dM !== null ? `σ₃D ≈ ${dop.sigma3dM.toFixed(2)} m` : '有效星不足',
+        sub:
+          dop.sigma3dM !== null
+            ? `σ₃D ≈ ${dop.sigma3dM.toFixed(2)} m`
+            : dop.reason === 'singular'
+              ? '几何奇异'
+              : '有效星不足',
         tone: 'cyan' as const,
       },
       {
@@ -233,7 +238,11 @@ export function Lab02DopCalculator() {
   const handleCopyTelemetry = useCallback(async () => {
     const lines = [
       'LAB-02 天空视图与 DOP 遥测摘要',
-      ...telemetryItems.map((item) => `${item.label}: ${item.value}（${item.sub}）`),
+      ...telemetryItems.map((item) =>
+        item.sub && item.sub !== '—'
+          ? `${item.label}: ${item.value}（${item.sub}）`
+          : `${item.label}: ${item.value}`,
+      ),
       `基准 UERE: ${uereM.toFixed(1)} m · 几何评级: ${dop.gradeLabel}`,
     ];
     if (dop.solvable && dop.ellipse95) {
@@ -253,12 +262,15 @@ export function Lab02DopCalculator() {
       }
     }
 
-    if (!ok && typeof document !== 'undefined') {
+    if (!ok && isMountedRef.current && typeof document !== 'undefined' && document.body) {
       const textarea = document.createElement('textarea');
       textarea.value = formatted;
       textarea.setAttribute('readonly', '');
       textarea.style.position = 'fixed';
+      textarea.style.top = '0';
+      textarea.style.left = '0';
       textarea.style.opacity = '0';
+      textarea.style.pointerEvents = 'none';
       document.body.appendChild(textarea);
       try {
         textarea.select();
