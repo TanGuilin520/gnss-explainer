@@ -9,6 +9,7 @@ export interface ChapterNavItem {
   shortTitle: string;
   labId: string;
   labAnchor: string;
+  extraLabs?: ReadonlyArray<{ labId: string; labAnchor: string }>;
 }
 
 export const CHAPTER_NAV_ITEMS: ChapterNavItem[] = [
@@ -51,6 +52,7 @@ export const CHAPTER_NAV_ITEMS: ChapterNavItem[] = [
     shortTitle: '误差与物理修正',
     labId: 'LAB 05',
     labAnchor: 'lab-05',
+    extraLabs: [{ labId: 'LAB 05B', labAnchor: 'lab-05b' }],
   },
   {
     id: 'ch-6-rtk-ppp',
@@ -183,6 +185,16 @@ export function DesktopSidebar({ activeId, progress, glossaryOpen, onOpenGlossar
                 <Compass className="h-3 w-3 text-[#94A3B8]/80" />
                 {item.labId} 交互实验
               </a>
+              {item.extraLabs?.map((extra) => (
+                <a
+                  key={extra.labAnchor}
+                  href={`#${extra.labAnchor}`}
+                  className="font-mono-num ml-8 flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-[#94A3B8] transition hover:bg-[#162033] hover:text-[#38BDF8]"
+                >
+                  <Compass className="h-3 w-3 text-[#94A3B8]/80" />
+                  {extra.labId} 交互实验
+                </a>
+              ))}
             </div>
           );
         })}
@@ -338,6 +350,19 @@ export function MobileTopBar({ activeId, progress, glossaryOpen, onOpenGlossary 
                     >
                       ↳ {item.labId} 交互实验
                     </a>
+                    {item.extraLabs?.map((extra) => (
+                      <a
+                        key={extra.labAnchor}
+                        href={`#${extra.labAnchor}`}
+                        onClick={() => {
+                          skipDrawerRestoreRef.current = true;
+                          setDrawerOpen(false);
+                        }}
+                        className="font-mono-num ml-8 block py-1 text-xs text-[#94A3B8] hover:text-[#38BDF8]"
+                      >
+                        ↳ {extra.labId} 交互实验
+                      </a>
+                    ))}
                   </div>
                 );
               })}

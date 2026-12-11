@@ -3,6 +3,7 @@ import { EngineeringCallout } from '../components/common/Controls';
 import { MathBlock, MathInline } from '../components/common/MathFormula';
 import { Lab04PrnSpectrum } from '../components/labs/Lab04PrnSpectrum';
 import { Lab05ErrorBudget } from '../components/labs/Lab05ErrorBudget';
+import { Lab05bPositionAccuracy } from '../components/labs/Lab05bPositionAccuracy';
 import { Lab06RtkConvergence } from '../components/labs/Lab06RtkConvergence';
 import { SectionHeader } from '../components/layout/Navigation';
 import { EARTH_RADIUS_M, EARTH_ROTATION_RATE, MU_EARTH, SPEED_OF_LIGHT } from '../sim/constants';
@@ -123,6 +124,33 @@ export function ChaptersPart2() {
         </div>
 
         <Lab05ErrorBudget />
+
+        <div className="mt-8 space-y-4 text-sm leading-7 text-slate-300 sm:text-[15px]">
+          <h3 className="pt-2 text-base font-semibold text-slate-100">
+            5.4 端到端精度耦合与瓶颈诊断：DOP × UERE 与第 6 章的精度分界
+          </h3>
+          <p>
+            单独讨论第 2 章的空间几何（DOP）或第 5 章的等效测距误差（UERE），都不足以回答工程现场的核心问题：<strong className="text-slate-100">当前接收机究竟能达到多少米定位精度，瓶颈又卡在哪里？</strong>
+            只有将两者在定位误差传递模型中相乘，才能得到真实的端到端三维与水平精度界：
+          </p>
+
+          <MathBlock
+            equationNumber="5.4"
+            tex="\sigma_{\text{H}} = \text{HDOP}\cdot\text{UERE},\qquad \sigma_{\text{V}} = \text{VDOP}\cdot\text{UERE},\qquad \sigma_{3\text{D}} = \text{PDOP}\cdot\text{UERE}"
+            caption="空间几何与物理测距误差的端到端耦合模型（水平 95% 置信半径 H95 ≈ 1.7308 · σ_H，垂直 95% 置信界 V95 ≈ 1.9600 · σ_V，三维 95% 球半径 P95 ≈ 1.6140 · σ_3D）。"
+          />
+
+          <p>
+            借助标准化优势比{' '}
+            <MathInline tex="(\text{PDOP}/2.0) \big/ (\text{UERE}/2.0\ \text{m})" />
+            ，可以定量诊断当前定位误差究竟由<strong className="text-sky-300">空间几何构型主导</strong>（如城市东西向峡谷遮挡、天顶聚簇或高截止角导致少星/奇异），还是由
+            <strong className="text-amber-300">伪距误差源主导</strong>（如电离层磁暴单频延迟、强多径反射或未修正相对论钟漂）。即使全部大气与几何优化到位，标准单点定位（SPP）的码伪距测量仍存在约{' '}
+            <strong className="text-slate-100">1.5–3 m</strong>{' '}
+            的物理天花板——这正是第 6 章引入 <strong className="text-emerald-300">DGNSS / RTK / PPP</strong> 差分与载波相位技术的根本动因。
+          </p>
+        </div>
+
+        <Lab05bPositionAccuracy />
       </article>
 
       {/* ==================== CHAPTER 06 ==================== */}
