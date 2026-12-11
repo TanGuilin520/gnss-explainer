@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Compass, Cpu, Globe2, Radio, Satellite, ShieldCheck } from 'lucide-react';
 import { ChaptersPart1 } from './chapters/ChaptersPart1';
 import { ChaptersPart2 } from './chapters/ChaptersPart2';
@@ -20,6 +20,36 @@ export function App() {
   const { activeId, progress } = useScrollNavigation();
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const skipShortcutFocusRestoreRef = useRef(false);
+  const pendingScrollRafRef = useRef<number | null>(null);
+
+  const cancelPendingChapterScroll = useCallback(() => {
+    if (
+      pendingScrollRafRef.current !== null &&
+      typeof window !== 'undefined' &&
+      typeof window.cancelAnimationFrame === 'function'
+    ) {
+      window.cancelAnimationFrame(pendingScrollRafRef.current);
+      pendingScrollRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPendingChapterScroll, [cancelPendingChapterScroll]);
+
+  const scheduleChapterScroll = useCallback(
+    (chapterId: string) => {
+      cancelPendingChapterScroll();
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        pendingScrollRafRef.current = window.requestAnimationFrame(() => {
+          pendingScrollRafRef.current = null;
+          scrollToChapter(chapterId);
+        });
+      } else {
+        scrollToChapter(chapterId);
+      }
+    },
+    [cancelPendingChapterScroll],
+  );
 
   const handleOpenGlossary = useCallback(() => {
     setShortcutHelpOpen(false);
@@ -33,28 +63,34 @@ export function App() {
   }, []);
   const handleCloseShortcutHelp = useCallback(() => setShortcutHelpOpen(false), []);
 
-  const handleSelectChapterFromModal = useCallback((chapterId: string) => {
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(() => {
-        scrollToChapter(chapterId);
-      });
-    } else {
-      scrollToChapter(chapterId);
-    }
-  }, []);
+  const handleSelectChapterFromModal = useCallback(
+    (chapterId: string) => {
+      scheduleChapterScroll(chapterId);
+    },
+    [scheduleChapterScroll],
+  );
 
-  useKeyboardNav({
-    helpOpen: shortcutHelpOpen,
-    onToggleHelp: handleToggleShortcutHelp,
-    onCloseHelp: handleCloseShortcutHelp,
-    chapterIds: CHAPTER_IDS,
-    onJumpChapter: (chapterId) => {
+  const handleKeyboardJumpChapter = useCallback(
+    (chapterId: string) => {
       if (shortcutHelpOpen) {
-        handleSelectChapterFromModal(chapterId);
+        skipShortcutFocusRestoreRef.current = true;
+        setShortcutHelpOpen(false);
+        scheduleChapterScroll(chapterId);
       } else {
+        cancelPendingChapterScroll();
         scrollToChapter(chapterId);
       }
     },
+    [shortcutHelpOpen, scheduleChapterScroll, cancelPendingChapterScroll],
+  );
+
+  useKeyboardNav({
+    helpOpen: shortcutHelpOpen,
+    enabled: !glossaryOpen,
+    onToggleHelp: handleToggleShortcutHelp,
+    onCloseHelp: handleCloseShortcutHelp,
+    chapterIds: CHAPTER_IDS,
+    onJumpChapter: handleKeyboardJumpChapter,
   });
 
   useEffect(() => {
@@ -95,6 +131,7 @@ export function App() {
         open={shortcutHelpOpen}
         onClose={handleCloseShortcutHelp}
         onSelectChapter={handleSelectChapterFromModal}
+        skipRestoreFocusRef={skipShortcutFocusRestoreRef}
       />
 
       {/* 主内容流 */}

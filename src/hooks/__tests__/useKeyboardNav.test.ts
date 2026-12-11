@@ -191,13 +191,34 @@ describe('useKeyboardNav — 核心纯函数与事件分发', () => {
       }
     });
 
-    it('isComposing、defaultPrevented、repeat 或 enabled=false 时均忽略', () => {
+    it('isComposing、IME keyCode 229 / Process、defaultPrevented、repeat 或 enabled=false 时均忽略', () => {
       expect(resolveKeyboardNavAction({ key: '2', isComposing: true }, { helpOpen: false })).toEqual(
         { type: 'none' },
       );
       expect(
         resolveKeyboardNavAction({ key: '?', shiftKey: true, isComposing: true }, { helpOpen: false }),
       ).toEqual({ type: 'none' });
+
+      // 兼容 Safari/旧版 IME：isComposing 为 false 但 keyCode === 229 或 key === 'Process'
+      expect(
+        resolveKeyboardNavAction({ key: '1', keyCode: 229, isComposing: false }, { helpOpen: false }),
+      ).toEqual({ type: 'none' });
+      expect(
+        resolveKeyboardNavAction(
+          { key: '?', shiftKey: true, keyCode: 229, isComposing: false },
+          { helpOpen: false },
+        ),
+      ).toEqual({ type: 'none' });
+      expect(
+        resolveKeyboardNavAction(
+          { key: 'Escape', keyCode: 229, isComposing: false },
+          { helpOpen: true },
+        ),
+      ).toEqual({ type: 'none' });
+      expect(
+        resolveKeyboardNavAction({ key: 'Process', isComposing: false }, { helpOpen: true }),
+      ).toEqual({ type: 'none' });
+
       expect(
         resolveKeyboardNavAction({ key: '4', defaultPrevented: true }, { helpOpen: false }),
       ).toEqual({ type: 'none' });
@@ -210,6 +231,24 @@ describe('useKeyboardNav — 核心纯函数与事件分发', () => {
       expect(
         resolveKeyboardNavAction({ key: '1' }, { helpOpen: false, enabled: false }),
       ).toEqual({ type: 'none' });
+    });
+
+    it('Shift + Escape 与 Shift + 1~6（含 ! 等符号）严格拦截，仅 ? 允许 shiftKey', () => {
+      expect(
+        resolveKeyboardNavAction({ key: 'Escape', shiftKey: true }, { helpOpen: true }),
+      ).toEqual({ type: 'none' });
+
+      for (const digit of ['1', '2', '3', '4', '5', '6']) {
+        expect(
+          resolveKeyboardNavAction({ key: digit, shiftKey: true }, { helpOpen: false }),
+        ).toEqual({ type: 'none' });
+      }
+      expect(resolveKeyboardNavAction({ key: '!', shiftKey: true }, { helpOpen: false })).toEqual({
+        type: 'none',
+      });
+      expect(resolveKeyboardNavAction({ key: '?', shiftKey: true }, { helpOpen: false })).toEqual({
+        type: 'toggle-help',
+      });
     });
 
     it('无关按键（0、7~9、字母、斜杠、方向键等）返回 none', () => {
@@ -288,6 +327,7 @@ describe('useKeyboardNav — 核心纯函数与事件分发', () => {
         const preventDefault = vi.fn();
         const evt = {
           key: '',
+          keyCode: 0,
           ctrlKey: false,
           metaKey: false,
           altKey: false,
@@ -327,6 +367,11 @@ describe('useKeyboardNav — 核心纯函数与事件分发', () => {
       expect(onJumpChapter).toHaveBeenCalledWith('ch-5-errors', 4);
       expect(jump5.preventDefault).toHaveBeenCalledTimes(1);
 
+      // 透传 keyCode === 229 时不触发也不阻止默认行为
+      const imeEvt = dispatch({ key: '2', keyCode: 229, isComposing: false });
+      expect(onJumpChapter).toHaveBeenCalledTimes(1);
+      expect(imeEvt.preventDefault).not.toHaveBeenCalled();
+
       // 卸载清理后不再响应任何按键
       detach();
       expect(mockWindow.removeEventListener).toHaveBeenCalledTimes(1);
@@ -336,6 +381,101 @@ describe('useKeyboardNav — 核心纯函数与事件分发', () => {
       dispatch({ key: '?', shiftKey: true });
       expect(onJumpChapter).toHaveBeenCalledTimes(1);
       expect(onToggleHelp).toHaveBeenCalledTimes(1);
+    });
+
+    it('enabled 动态切换（true -> false -> true）正确屏蔽与恢复，且非 HTMLElement 目标不报错', () => {
+      const listeners = new Set<(event: KeyboardEvent) => void>();
+      const mockWindow = {
+        addEventListener: vi.fn((_type: 'keydown', fn: (event: KeyboardEvent) => void) => {
+          listeners.add(fn);
+        }),
+        removeEventListener: vi.fn((_type: 'keydown', fn: (event: KeyboardEvent) => void) => {
+          listeners.delete(fn);
+        }),
+      };
+
+      let enabled = true;
+      let helpOpen = true;
+      let activeElement: unknown = null;
+      const onToggleHelp = vi.fn(() => {
+        helpOpen = !helpOpen;
+      });
+      const onCloseHelp = vi.fn(() => {
+        helpOpen = false;
+      });
+      const onJumpChapter = vi.fn();
+
+      const detach = attachKeyboardNavListener(mockWindow, () => ({
+        enabled,
+        helpOpen,
+        onToggleHelp,
+        onCloseHelp,
+        onJumpChapter,
+        getActiveElement: () => activeElement,
+      }));
+
+      const dispatch = (init: Omit<Partial<KeyboardEvent>, 'target'> & { target?: unknown }) => {
+        const preventDefault = vi.fn();
+        const evt = {
+          key: '',
+          keyCode: 0,
+          ctrlKey: false,
+          metaKey: false,
+          altKey: false,
+          shiftKey: false,
+          isComposing: false,
+          defaultPrevented: false,
+          repeat: false,
+          target: {},
+          preventDefault,
+          ...init,
+        } as unknown as KeyboardEvent;
+        for (const fn of listeners) {
+          fn(evt);
+        }
+        return { preventDefault };
+      };
+
+      // enabled=true 且非 HTMLElement 目标（window/document/纯文本节点对象，无 tagName）应正常工作且不抛错
+      const nonElementTargets: unknown[] = [
+        {}, // 模拟 window / document（无 tagName）
+        { nodeType: 3, parentNode: { nodeType: 9 } }, // 模拟普通文本节点
+        null,
+      ];
+      activeElement = {};
+      for (const target of nonElementTargets) {
+        expect(() => dispatch({ key: '2', target })).not.toThrow();
+      }
+      expect(onJumpChapter).toHaveBeenCalledTimes(3);
+
+      // 切换 enabled=false（如 GlossaryModal 打开）后，1~6、?、Escape 全部静默且不调用 preventDefault
+      enabled = false;
+      helpOpen = true;
+      const blocked1 = dispatch({ key: '3', target: {} });
+      const blockedHelp = dispatch({ key: '?', shiftKey: true, target: {} });
+      const blockedEsc = dispatch({ key: 'Escape', target: {} });
+      expect(onJumpChapter).toHaveBeenCalledTimes(3);
+      expect(onToggleHelp).not.toHaveBeenCalled();
+      expect(onCloseHelp).not.toHaveBeenCalled();
+      expect(blocked1.preventDefault).not.toHaveBeenCalled();
+      expect(blockedHelp.preventDefault).not.toHaveBeenCalled();
+      expect(blockedEsc.preventDefault).not.toHaveBeenCalled();
+
+      // 切回 enabled=true 后立即恢复响应
+      enabled = true;
+      const resumedJump = dispatch({ key: '4', target: { nodeType: 9 } });
+      expect(onJumpChapter).toHaveBeenLastCalledWith('ch-4-signals', 3);
+      expect(resumedJump.preventDefault).toHaveBeenCalledTimes(1);
+
+      const resumedEsc = dispatch({ key: 'Escape', target: {} });
+      expect(onCloseHelp).toHaveBeenCalledTimes(1);
+      expect(resumedEsc.preventDefault).toHaveBeenCalledTimes(1);
+
+      const resumedToggle = dispatch({ key: '?', shiftKey: true, target: {} });
+      expect(onToggleHelp).toHaveBeenCalledTimes(1);
+      expect(resumedToggle.preventDefault).toHaveBeenCalledTimes(1);
+
+      detach();
     });
   });
 });

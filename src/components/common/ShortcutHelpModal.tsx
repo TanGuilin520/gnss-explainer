@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Keyboard, X } from 'lucide-react';
 import { CHAPTER_NAV_ITEMS } from '../layout/Navigation';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -16,25 +18,34 @@ export interface ShortcutHelpModalProps {
   open: boolean;
   onClose: () => void;
   onSelectChapter?: (chapterId: string) => void;
+  skipRestoreFocusRef?: RefObject<boolean>;
 }
 
-export function ShortcutHelpModal({ open, onClose, onSelectChapter }: ShortcutHelpModalProps) {
+export function ShortcutHelpModal({
+  open,
+  onClose,
+  onSelectChapter,
+  skipRestoreFocusRef,
+}: ShortcutHelpModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const skipRestoreFocusRef = useRef(false);
+  const internalSkipRestoreFocusRef = useRef(false);
   const onCloseRef = useRef(onClose);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!open) return;
 
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    skipRestoreFocusRef.current = false;
+    internalSkipRestoreFocusRef.current = false;
+    if (skipRestoreFocusRef) {
+      skipRestoreFocusRef.current = false;
+    }
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -77,20 +88,27 @@ export function ShortcutHelpModal({ open, onClose, onSelectChapter }: ShortcutHe
       window.removeEventListener('keydown', handleTabTrap);
       document.body.style.overflow = prevOverflow;
 
+      const shouldSkipRestore =
+        internalSkipRestoreFocusRef.current || Boolean(skipRestoreFocusRef?.current);
+      internalSkipRestoreFocusRef.current = false;
+      if (skipRestoreFocusRef) {
+        skipRestoreFocusRef.current = false;
+      }
+
       const restoreTarget = previousFocusRef.current;
       previousFocusRef.current = null;
-      if (!skipRestoreFocusRef.current && restoreTarget?.isConnected) {
+      if (!shouldSkipRestore && restoreTarget?.isConnected) {
         restoreTarget.focus({ preventScroll: true });
       }
     };
-  }, [open]);
+  }, [open, skipRestoreFocusRef]);
 
   if (!open || typeof document === 'undefined') {
     return null;
   }
 
   const handleChapterClick = (chapterId: string) => {
-    skipRestoreFocusRef.current = true;
+    internalSkipRestoreFocusRef.current = true;
     onCloseRef.current();
     onSelectChapter?.(chapterId);
   };

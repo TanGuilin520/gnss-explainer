@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export const DEFAULT_CHAPTER_IDS = [
   'ch-1-trilateration',
@@ -11,6 +13,7 @@ export const DEFAULT_CHAPTER_IDS = [
 
 const EDITABLE_TAG_NAMES = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 const MAX_ANCESTOR_DEPTH = 64;
+const IME_PROCESS_KEY_CODE = 229;
 
 export interface EditableTargetLike {
   tagName?: unknown;
@@ -23,6 +26,7 @@ export interface EditableTargetLike {
 
 export interface KeyboardNavEventLike {
   key: string;
+  keyCode?: number;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
@@ -139,7 +143,13 @@ export function resolveKeyboardNavAction(
     return { type: 'none' };
   }
 
-  if (event.defaultPrevented || event.isComposing || event.repeat) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.keyCode === IME_PROCESS_KEY_CODE ||
+    event.key === 'Process' ||
+    event.repeat
+  ) {
     return { type: 'none' };
   }
 
@@ -147,7 +157,7 @@ export function resolveKeyboardNavAction(
     return { type: 'none' };
   }
 
-  // 忽略带 Ctrl / Meta / Alt 修饰键的组合按键；保留 Shift 以支持标准键盘的 '?'
+  // 忽略带 Ctrl / Meta / Alt 修饰键的组合按键；仅 '?' 允许携带 Shift
   if (event.ctrlKey || event.metaKey || event.altKey) {
     return { type: 'none' };
   }
@@ -155,6 +165,9 @@ export function resolveKeyboardNavAction(
   const { key } = event;
 
   if (key === 'Escape') {
+    if (event.shiftKey) {
+      return { type: 'none' };
+    }
     return options.helpOpen ? { type: 'close-help' } : { type: 'none' };
   }
 
@@ -162,7 +175,7 @@ export function resolveKeyboardNavAction(
     return { type: 'toggle-help' };
   }
 
-  if (key.length === 1 && key >= '1' && key <= '6') {
+  if (!event.shiftKey && key.length === 1 && key >= '1' && key <= '6') {
     const chapterIds = options.chapterIds ?? DEFAULT_CHAPTER_IDS;
     const chapterIndex = Number(key) - 1;
     const chapterId = chapterIds[chapterIndex];
@@ -248,6 +261,7 @@ export function attachKeyboardNavListener(
     const action = resolveKeyboardNavAction(
       {
         key: event.key,
+        keyCode: event.keyCode,
         ctrlKey: event.ctrlKey,
         metaKey: event.metaKey,
         altKey: event.altKey,
@@ -306,11 +320,14 @@ export interface UseKeyboardNavOptions {
  * - 1~6 跳转至第 1~6 章（尊重 prefers-reduced-motion）
  * - ? 开关快捷键帮助浮层
  * - Esc 关闭快捷键帮助浮层
- * - 输入/可编辑控件聚焦时自动屏蔽
+ * - 输入/可编辑控件聚焦、IME 组合态或 enabled=false 时自动屏蔽
  */
 export function useKeyboardNav(options: UseKeyboardNavOptions): void {
   const optionsRef = useRef(options);
-  optionsRef.current = options;
+
+  useIsomorphicLayoutEffect(() => {
+    optionsRef.current = options;
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -326,12 +343,12 @@ export function useKeyboardNav(options: UseKeyboardNavOptions): void {
         onToggleHelp: current.onToggleHelp,
         onCloseHelp: current.onCloseHelp,
         onJumpChapter: (chapterId, chapterIndex) => {
-          if (current.helpOpen) {
-            current.onCloseHelp();
-          }
           if (current.onJumpChapter) {
             current.onJumpChapter(chapterId, chapterIndex);
           } else {
+            if (current.helpOpen) {
+              current.onCloseHelp();
+            }
             scrollToChapter(chapterId);
           }
         },
