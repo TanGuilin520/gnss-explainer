@@ -1,6 +1,6 @@
 # 任务队列（queue.md）
 
-- [ ] **T1｜LAB-02 遥测复制与 DOP 边界单测**
+- [x] **T1｜LAB-02 遥测复制与 DOP 边界单测**（PR: https://github.com/TanGuilin520/gnss-explainer/pull/1）
   - 分支：`feat/lab02-dop-copy`
   - 改动范围：仅允许改动 `src/components/labs/Lab02DopCalculator.tsx` 和 `src/sim/__tests__/sim.test.ts`
   - 需求：
@@ -8,7 +8,7 @@
     2. 在 `sim.test.ts` 补充至少 3 个 DOP 极端几何单元测试（如卫星共线/奇异矩阵、卫星数 < 4、低仰角高 DOP 告警）。
   - 验收：`npm test`、`npm run build` 全过；浏览器验证复制按钮正常且无控制台报错。
 
-- [ ] **T2｜全局键盘快捷导航与快捷键帮助浮层**
+- [x] **T2｜全局键盘快捷导航与快捷键帮助浮层**（PR: https://github.com/TanGuilin520/gnss-explainer/pull/2）
   - 分支：`feat/keyboard-nav`
   - 改动范围：新增 `src/hooks/useKeyboardNav.ts`、对应单元测试及 `src/components/common/ShortcutHelpModal.tsx`，仅在 `src/App.tsx` 挂载（禁止修改 `Lab02DopCalculator.tsx` 和 `sim.test.ts`）
   - 需求：
