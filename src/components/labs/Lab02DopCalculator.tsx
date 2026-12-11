@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Plus, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Copy, Plus, Trash2 } from 'lucide-react';
 import { LAB02_PRESETS, type Lab02Preset } from '../../data/presets';
 import { CONSTELLATION_META, DEG2RAD, RAD2DEG } from '../../sim/constants';
 import { computeDop, type DopGrade, type SkySatellite } from '../../sim/dop';
@@ -54,9 +54,23 @@ export function Lab02DopCalculator() {
   const [uereM, setUereM] = useState<number>(DEFAULT_PRESET.uereM);
   const [selectedId, setSelectedId] = useState<string | null>(DEFAULT_PRESET.satellites[0].id);
   const [showMatrix, setShowMatrix] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const draggingIdxRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const applyPreset = useCallback((preset: Lab02Preset) => {
     setActivePresetId(preset.id);
@@ -174,6 +188,102 @@ export function Lab02DopCalculator() {
     return Math.ceil(major * 1.25);
   }, [dop.ellipse95]);
 
+  const telemetryItems = useMemo(
+    () => [
+      {
+        label: 'GDOP（几何综合）',
+        value: dop.gdop !== null ? dop.gdop.toFixed(2) : '不可解',
+        sub: dop.gradeLabel,
+        tone: GRADE_TONE[dop.grade],
+      },
+      {
+        label: 'PDOP（三维位置）',
+        value: dop.pdop !== null ? dop.pdop.toFixed(2) : '—',
+        sub: dop.sigma3dM !== null ? `σ₃D ≈ ${dop.sigma3dM.toFixed(2)} m` : '有效星不足',
+        tone: 'cyan' as const,
+      },
+      {
+        label: 'HDOP（水平）',
+        value: dop.hdop !== null ? dop.hdop.toFixed(2) : '—',
+        sub: dop.sigmaHorizontalM !== null ? `σ_H ≈ ${dop.sigmaHorizontalM.toFixed(2)} m` : '—',
+        tone: 'default' as const,
+      },
+      {
+        label: 'VDOP（高程）',
+        value: dop.vdop !== null ? dop.vdop.toFixed(2) : '—',
+        sub: dop.sigmaVerticalM !== null ? `σ_V ≈ ${dop.sigmaVerticalM.toFixed(2)} m` : '—',
+        tone: 'amber' as const,
+      },
+      {
+        label: 'TDOP（钟差）',
+        value: dop.tdop !== null ? dop.tdop.toFixed(2) : '—',
+        sub: '时间精度因子',
+        tone: 'default' as const,
+      },
+      {
+        label: '有效可见星',
+        value: `${dop.visibleCount} / ${dop.totalCount}`,
+        sub: `截止角 ≥ ${elevationMaskDeg}°`,
+        tone: (dop.visibleCount >= 4 ? 'emerald' : 'rose') as 'emerald' | 'rose',
+      },
+    ],
+    [dop, elevationMaskDeg],
+  );
+
+  const handleCopyTelemetry = useCallback(async () => {
+    const lines = [
+      'LAB-02 天空视图与 DOP 遥测摘要',
+      ...telemetryItems.map((item) => `${item.label}: ${item.value}（${item.sub}）`),
+      `基准 UERE: ${uereM.toFixed(1)} m · 几何评级: ${dop.gradeLabel}`,
+    ];
+    if (dop.solvable && dop.ellipse95) {
+      lines.push(
+        `95% 水平误差椭圆: a = ${dop.ellipse95.semiMajorM.toFixed(2)} m, b = ${dop.ellipse95.semiMinorM.toFixed(2)} m`,
+      );
+    }
+    const formatted = lines.join('\n');
+
+    let ok = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(formatted);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    }
+
+    if (!ok && typeof document !== 'undefined') {
+      const textarea = document.createElement('textarea');
+      textarea.value = formatted;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      try {
+        textarea.select();
+        ok = document.execCommand('copy');
+      } catch {
+        ok = false;
+      } finally {
+        textarea.remove();
+      }
+    }
+
+    if (ok && isMountedRef.current) {
+      setCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (isMountedRef.current) {
+          setCopied(false);
+        }
+      }, 2500);
+    }
+  }, [telemetryItems, uereM, dop.gradeLabel, dop.solvable, dop.ellipse95]);
+
   return (
     <LabShell
       labId="LAB 02"
@@ -185,41 +295,47 @@ export function Lab02DopCalculator() {
       onSelectPreset={handleSelectPreset}
       onReset={handleReset}
       telemetry={
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-6">
-          <TelemetryCard
-            label="GDOP（几何综合）"
-            value={dop.gdop !== null ? dop.gdop.toFixed(2) : '不可解'}
-            sub={dop.gradeLabel}
-            tone={GRADE_TONE[dop.grade]}
-          />
-          <TelemetryCard
-            label="PDOP（三维位置）"
-            value={dop.pdop !== null ? dop.pdop.toFixed(2) : '—'}
-            sub={dop.sigma3dM !== null ? `σ₃D ≈ ${dop.sigma3dM.toFixed(2)} m` : '有效星不足'}
-            tone="cyan"
-          />
-          <TelemetryCard
-            label="HDOP（水平）"
-            value={dop.hdop !== null ? dop.hdop.toFixed(2) : '—'}
-            sub={dop.sigmaHorizontalM !== null ? `σ_H ≈ ${dop.sigmaHorizontalM.toFixed(2)} m` : '—'}
-          />
-          <TelemetryCard
-            label="VDOP（高程）"
-            value={dop.vdop !== null ? dop.vdop.toFixed(2) : '—'}
-            sub={dop.sigmaVerticalM !== null ? `σ_V ≈ ${dop.sigmaVerticalM.toFixed(2)} m` : '—'}
-            tone="amber"
-          />
-          <TelemetryCard
-            label="TDOP（钟差）"
-            value={dop.tdop !== null ? dop.tdop.toFixed(2) : '—'}
-            sub="时间精度因子"
-          />
-          <TelemetryCard
-            label="有效可见星"
-            value={`${dop.visibleCount} / ${dop.totalCount}`}
-            sub={`截止角 ≥ ${elevationMaskDeg}°`}
-            tone={dop.visibleCount >= 4 ? 'emerald' : 'rose'}
-          />
+        <div className="space-y-2.5">
+          {/* 仅 LAB 02 局部遥测操作栏（按当前改动范围约束不上提至 LabShell） */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono-num text-[11px] font-medium tracking-wider text-slate-400 uppercase">
+              实时 DOP 遥测读数
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyTelemetry()}
+              data-testid="lab-02-copy-telemetry"
+              aria-live="polite"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                copied
+                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                  : 'border-slate-700 bg-[#162033] text-slate-200 hover:border-sky-500/60 hover:text-sky-200'
+              }`}
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-300" />
+                  已复制
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  复制 DOP 遥测摘要
+                </>
+              )}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-6">
+            {telemetryItems.map((item) => (
+              <TelemetryCard
+                key={item.label}
+                label={item.label}
+                value={item.value}
+                sub={item.sub}
+                tone={item.tone}
+              />
+            ))}
+          </div>
         </div>
       }
     >

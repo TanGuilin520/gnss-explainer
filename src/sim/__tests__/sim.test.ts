@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FREQUENCIES_HZ } from '../constants';
-import { computeDop } from '../dop';
+import { classifyDop, computeDop } from '../dop';
 import { computeDualFreqNoiseFactor, computeRelativityShift, simulateErrorBudget } from '../errorBudget';
 import {
   NOMINAL_SATELLITES,
@@ -274,6 +274,172 @@ describe('AC-MATH-02: dop.ts 空间几何与 DOP 矩阵计算', () => {
     expect(res.solvable).toBe(false);
     expect(res.reason).toBe('underdetermined');
     expect(res.visibleCount).toBe(2);
+  });
+
+  it('边界场景 1（卫星数 < 4）：0 颗与 3 颗卫星均返回 underdetermined 且 DOP/误差椭圆为空', () => {
+    const empty = computeDop([], 10, 2.0);
+    expect(empty.solvable).toBe(false);
+    expect(empty.reason).toBe('underdetermined');
+    expect(empty.totalCount).toBe(0);
+    expect(empty.visibleCount).toBe(0);
+    expect(empty.visibleIds).toEqual([]);
+    expect(empty.H).toEqual([]);
+    expect(empty.Q).toBeNull();
+    expect(empty.gdop).toBeNull();
+    expect(empty.pdop).toBeNull();
+    expect(empty.hdop).toBeNull();
+    expect(empty.vdop).toBeNull();
+    expect(empty.tdop).toBeNull();
+    expect(empty.grade).toBe('invalid');
+    expect(empty.sigmaHorizontalM).toBeNull();
+    expect(empty.sigmaVerticalM).toBeNull();
+    expect(empty.sigma3dM).toBeNull();
+    expect(empty.ellipse95).toBeNull();
+
+    const threeSats = computeDop(
+      [
+        { id: 'S1', azDeg: 0, elDeg: 85 },
+        { id: 'S2', azDeg: 120, elDeg: 30 },
+        { id: 'S3', azDeg: 240, elDeg: 30 },
+      ],
+      10,
+      2.0,
+    );
+    expect(threeSats.solvable).toBe(false);
+    expect(threeSats.reason).toBe('underdetermined');
+    expect(threeSats.totalCount).toBe(3);
+    expect(threeSats.visibleCount).toBe(3);
+    expect(threeSats.visibleIds).toEqual(['S1', 'S2', 'S3']);
+    expect(threeSats.H.length).toBe(3);
+    expect(threeSats.Q).toBeNull();
+    expect(threeSats.gdop).toBeNull();
+    expect(threeSats.grade).toBe('invalid');
+    expect(threeSats.ellipse95).toBeNull();
+  });
+
+  it('边界场景 2（奇异/秩亏几何）：同仰角共面、子午面共线与重复方向均安全返回 singular', () => {
+    // 4 颗卫星处于完全相同的仰角圆锥，设计矩阵第 3 列 (-sin El) 与第 4 列 (1) 线性相关
+    const equalElevation = computeDop(
+      [
+        { id: 'S1', azDeg: 0, elDeg: 30 },
+        { id: 'S2', azDeg: 90, elDeg: 30 },
+        { id: 'S3', azDeg: 180, elDeg: 30 },
+        { id: 'S4', azDeg: 270, elDeg: 30 },
+      ],
+      10,
+    );
+    expect(equalElevation.solvable).toBe(false);
+    expect(equalElevation.reason).toBe('singular');
+    expect(equalElevation.visibleCount).toBe(4);
+    expect(equalElevation.Q).toBeNull();
+    expect(equalElevation.gdop).toBeNull();
+    expect(equalElevation.grade).toBe('invalid');
+    expect(equalElevation.ellipse95).toBeNull();
+
+    // 4 颗卫星全部位于正北/正南子午面 (sin Az = 0)，东向分量列全为 0 导致矩阵不可逆
+    const meridianCollinear = computeDop(
+      [
+        { id: 'S1', azDeg: 0, elDeg: 15 },
+        { id: 'S2', azDeg: 0, elDeg: 55 },
+        { id: 'S3', azDeg: 180, elDeg: 25 },
+        { id: 'S4', azDeg: 180, elDeg: 70 },
+      ],
+      10,
+    );
+    expect(meridianCollinear.solvable).toBe(false);
+    expect(meridianCollinear.reason).toBe('singular');
+    expect(meridianCollinear.visibleCount).toBe(4);
+    expect(meridianCollinear.Q).toBeNull();
+    expect(meridianCollinear.grade).toBe('invalid');
+
+    // 4 颗卫星视线方向完全重合，设计矩阵秩为 1
+    const duplicateDirections = computeDop(
+      [
+        { id: 'S1', azDeg: 45, elDeg: 45 },
+        { id: 'S2', azDeg: 45, elDeg: 45 },
+        { id: 'S3', azDeg: 45, elDeg: 45 },
+        { id: 'S4', azDeg: 45, elDeg: 45 },
+      ],
+      10,
+    );
+    expect(duplicateDirections.solvable).toBe(false);
+    expect(duplicateDirections.reason).toBe('singular');
+    expect(duplicateDirections.Q).toBeNull();
+    expect(duplicateDirections.gdop).toBeNull();
+    expect(duplicateDirections.grade).toBe('invalid');
+  });
+
+  it('边界场景 3（劣质几何告警）：窄空域聚集与全低仰角近似共面触发高 DOP poor 评级且数值自洽', () => {
+    // 窄空域低仰角聚簇（方位角仅跨 8°、仰角仅跨 4°）
+    const narrowCluster = computeDop(
+      [
+        { id: 'S1', azDeg: 30, elDeg: 11 },
+        { id: 'S2', azDeg: 33, elDeg: 15 },
+        { id: 'S3', azDeg: 36, elDeg: 12 },
+        { id: 'S4', azDeg: 38, elDeg: 14 },
+      ],
+      10,
+      2.5,
+    );
+    expect(narrowCluster.solvable).toBe(true);
+    expect(narrowCluster.grade).toBe('poor');
+    expect(narrowCluster.gdop).not.toBeNull();
+    expect(Number.isFinite(narrowCluster.gdop!)).toBe(true);
+    expect(narrowCluster.gdop!).toBeGreaterThan(10);
+    expect(narrowCluster.ellipse95).not.toBeNull();
+    expect(narrowCluster.ellipse95!.semiMajorM).toBeGreaterThanOrEqual(narrowCluster.ellipse95!.semiMinorM);
+    expect(narrowCluster.ellipse95!.semiMinorM).toBeGreaterThan(0);
+    expect(Math.abs(narrowCluster.sigma3dM! - narrowCluster.pdop! * 2.5)).toBeLessThan(1e-9);
+    expect(
+      Math.abs(
+        narrowCluster.gdop! * narrowCluster.gdop! -
+          (narrowCluster.pdop! * narrowCluster.pdop! + narrowCluster.tdop! * narrowCluster.tdop!),
+      ),
+    ).toBeLessThan(1e-4);
+
+    // 全低仰角近似共面（四方位均匀但仰角仅在 10°~11.5° 微小错开），高程 VDOP 剧烈恶化并远超 HDOP
+    const allLowElevation = computeDop(
+      [
+        { id: 'S1', azDeg: 0, elDeg: 10 },
+        { id: 'S2', azDeg: 90, elDeg: 10.5 },
+        { id: 'S3', azDeg: 180, elDeg: 11 },
+        { id: 'S4', azDeg: 270, elDeg: 11.5 },
+      ],
+      10,
+      2.0,
+    );
+    expect(allLowElevation.solvable).toBe(true);
+    expect(allLowElevation.grade).toBe('poor');
+    expect(allLowElevation.gdop!).toBeGreaterThan(10);
+    expect(allLowElevation.vdop!).toBeGreaterThan(10);
+    expect(allLowElevation.vdop!).toBeGreaterThan(allLowElevation.hdop! * 5);
+  });
+
+  it('边界场景 4（掩膜边界与分级阈值）：恰好等于截止角计入可见星，classifyDop 分级严格匹配阈值', () => {
+    const sats = [
+      { id: 'S1', azDeg: 0, elDeg: 90 },
+      { id: 'S2', azDeg: 0, elDeg: 15 },
+      { id: 'S3', azDeg: 120, elDeg: 15 },
+      { id: 'S4', azDeg: 240, elDeg: 15 },
+    ];
+    const onMask = computeDop(sats, 15, 2.0);
+    expect(onMask.visibleCount).toBe(4);
+    expect(onMask.solvable).toBe(true);
+
+    const aboveMask = computeDop(sats, 15.1, 2.0);
+    expect(aboveMask.visibleCount).toBe(1);
+    expect(aboveMask.solvable).toBe(false);
+    expect(aboveMask.reason).toBe('underdetermined');
+
+    expect(classifyDop(null).grade).toBe('invalid');
+    expect(classifyDop(Number.NaN).grade).toBe('invalid');
+    expect(classifyDop(Number.POSITIVE_INFINITY).grade).toBe('invalid');
+    expect(classifyDop(1.99).grade).toBe('excellent');
+    expect(classifyDop(2.0).grade).toBe('good');
+    expect(classifyDop(4.99).grade).toBe('good');
+    expect(classifyDop(5.0).grade).toBe('moderate');
+    expect(classifyDop(9.99).grade).toBe('moderate');
+    expect(classifyDop(10.0).grade).toBe('poor');
   });
 });
 
