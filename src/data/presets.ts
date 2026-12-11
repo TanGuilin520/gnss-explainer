@@ -423,3 +423,161 @@ export const LAB06_PRESETS: Lab06Preset[] = [
     showComparisonCurves: true,
   },
 ];
+
+// ==================== LAB-05B 预设 ====================
+export type Lab05bSkyPresetId =
+  | 'open-8'
+  | 'open-6'
+  | 'urban-canyon'
+  | 'zenith-cluster'
+  | 'underdetermined-3'
+  | 'singular-coplanar';
+
+export interface Lab05bSkyGeometryOption {
+  id: Lab05bSkyPresetId;
+  label: string;
+  description: string;
+  satellites: SkySatellite[];
+  recommendedMaskDeg: number;
+}
+
+export const LAB05B_SKY_PRESETS: Record<Lab05bSkyPresetId, Lab05bSkyGeometryOption> = {
+  'open-8': {
+    id: 'open-8',
+    label: '8 星开阔覆盖',
+    description: '四大星座 8 颗卫星全天空均匀覆盖，PDOP ≈ 1.5。',
+    recommendedMaskDeg: 10,
+    satellites: [
+      { id: 'G01', azDeg: 15, elDeg: 80, constellation: 'GPS' },
+      { id: 'C02', azDeg: 55, elDeg: 38, constellation: 'BDS' },
+      { id: 'E03', azDeg: 105, elDeg: 20, constellation: 'Galileo' },
+      { id: 'R04', azDeg: 150, elDeg: 48, constellation: 'GLONASS' },
+      { id: 'G05', azDeg: 195, elDeg: 18, constellation: 'GPS' },
+      { id: 'C06', azDeg: 245, elDeg: 56, constellation: 'BDS' },
+      { id: 'E07', azDeg: 290, elDeg: 22, constellation: 'Galileo' },
+      { id: 'R08', azDeg: 335, elDeg: 42, constellation: 'GLONASS' },
+    ],
+  },
+  'open-6': {
+    id: 'open-6',
+    label: '6 星标准覆盖',
+    description: '6 颗均匀分布可见星，PDOP ≈ 1.9–2.1。',
+    recommendedMaskDeg: 10,
+    satellites: [
+      { id: 'G01', azDeg: 20, elDeg: 75, constellation: 'GPS' },
+      { id: 'C02', azDeg: 75, elDeg: 28, constellation: 'BDS' },
+      { id: 'E03', azDeg: 140, elDeg: 45, constellation: 'Galileo' },
+      { id: 'R04', azDeg: 205, elDeg: 22, constellation: 'GLONASS' },
+      { id: 'G05', azDeg: 265, elDeg: 52, constellation: 'GPS' },
+      { id: 'C06', azDeg: 325, elDeg: 26, constellation: 'BDS' },
+    ],
+  },
+  'urban-canyon': {
+    id: 'urban-canyon',
+    label: '城市南北峡谷',
+    description: '仅南北 ±15° 狭长走廊可见（5 颗星），东西向几何约束崩塌、PDOP 升高。',
+    recommendedMaskDeg: 15,
+    satellites: [
+      { id: 'G01', azDeg: 6, elDeg: 22, constellation: 'GPS' },
+      { id: 'C02', azDeg: 174, elDeg: 26, constellation: 'BDS' },
+      { id: 'G03', azDeg: 352, elDeg: 54, constellation: 'GPS' },
+      { id: 'E04', azDeg: 187, elDeg: 60, constellation: 'Galileo' },
+      { id: 'C05', azDeg: 11, elDeg: 76, constellation: 'BDS' },
+    ],
+  },
+  'zenith-cluster': {
+    id: 'zenith-cluster',
+    label: '天顶聚簇高 VDOP',
+    description: '4 颗卫星聚集在 68°–80° 高仰角天顶，VDOP 与 PDOP 剧烈恶化。',
+    recommendedMaskDeg: 10,
+    satellites: [
+      { id: 'G01', azDeg: 15, elDeg: 80, constellation: 'GPS' },
+      { id: 'C02', azDeg: 105, elDeg: 72, constellation: 'BDS' },
+      { id: 'E03', azDeg: 195, elDeg: 76, constellation: 'Galileo' },
+      { id: 'R04', azDeg: 285, elDeg: 68, constellation: 'GLONASS' },
+    ],
+  },
+  'underdetermined-3': {
+    id: 'underdetermined-3',
+    label: '3 星欠定测试',
+    description: '仅 3 颗可见星，少于 4 个未知数（E, N, U, δtᵣ），方程组欠定无法解算。',
+    recommendedMaskDeg: 10,
+    satellites: [
+      { id: 'G01', azDeg: 30, elDeg: 55, constellation: 'GPS' },
+      { id: 'C02', azDeg: 150, elDeg: 40, constellation: 'BDS' },
+      { id: 'E03', azDeg: 270, elDeg: 45, constellation: 'Galileo' },
+    ],
+  },
+  'singular-coplanar': {
+    id: 'singular-coplanar',
+    label: '同仰角奇异测试',
+    description: '4 颗卫星仰角完全相同（35°），视线矢量与钟差列线性相关，HᵀH 奇异不可逆。',
+    recommendedMaskDeg: 10,
+    satellites: [
+      { id: 'G01', azDeg: 0, elDeg: 35, constellation: 'GPS' },
+      { id: 'C02', azDeg: 90, elDeg: 35, constellation: 'BDS' },
+      { id: 'E03', azDeg: 180, elDeg: 35, constellation: 'Galileo' },
+      { id: 'R04', azDeg: 270, elDeg: 35, constellation: 'GLONASS' },
+    ],
+  },
+};
+
+export interface Lab05bPreset {
+  id: string;
+  label: string;
+  description: string;
+  skyPresetId: Lab05bSkyPresetId;
+  satellites: SkySatellite[];
+  elevationMaskDeg: number;
+  relativityCorrected: boolean;
+  operationHours: number;
+  ionoMode: IonoMode;
+  vtecTecu: number;
+  troposphereCorrected: boolean;
+  multipathEnv: MultipathEnv;
+}
+
+export const LAB05B_PRESETS: Lab05bPreset[] = [
+  {
+    id: 'open-sky-dual-freq',
+    label: '开阔天空双频',
+    description: '8 星多系统全空域均匀覆盖搭配 L1+L5 双频无电离层组合与开阔低多径环境，3D RMS 约 2.5–3.0 m，几何与测距均衡。',
+    skyPresetId: 'open-8',
+    satellites: LAB05B_SKY_PRESETS['open-8'].satellites,
+    elevationMaskDeg: 10,
+    relativityCorrected: true,
+    operationHours: 1,
+    ionoMode: 'dual_if',
+    vtecTecu: 25,
+    troposphereCorrected: true,
+    multipathEnv: 'open',
+  },
+  {
+    id: 'urban-canyon-multipath',
+    label: '城市峡谷强多路径',
+    description: '南北狭长走廊 5 星几何叠加高楼强多径反射与单频 Klobuchar 残差，水平误差椭圆沿东西方向剧烈拉长。',
+    skyPresetId: 'urban-canyon',
+    satellites: LAB05B_SKY_PRESETS['urban-canyon'].satellites,
+    elevationMaskDeg: 15,
+    relativityCorrected: true,
+    operationHours: 1,
+    ionoMode: 'single_klobuchar',
+    vtecTecu: 30,
+    troposphereCorrected: true,
+    multipathEnv: 'urban',
+  },
+  {
+    id: 'active-iono-single-freq',
+    label: '电离层活跃单频',
+    description: '6 星标准良好几何下遭遇 100 TECU 强电离层活跃且无模型改正，斜路径群延迟飙升，形成典型伪距误差源主导瓶颈。',
+    skyPresetId: 'open-6',
+    satellites: LAB05B_SKY_PRESETS['open-6'].satellites,
+    elevationMaskDeg: 10,
+    relativityCorrected: true,
+    operationHours: 1,
+    ionoMode: 'single_raw',
+    vtecTecu: 100,
+    troposphereCorrected: true,
+    multipathEnv: 'open',
+  },
+];
