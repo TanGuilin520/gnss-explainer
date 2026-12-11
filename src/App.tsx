@@ -1,29 +1,103 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Compass, Cpu, Globe2, Radio, Satellite, ShieldCheck } from 'lucide-react';
 import { ChaptersPart1 } from './chapters/ChaptersPart1';
 import { ChaptersPart2 } from './chapters/ChaptersPart2';
 import { GlossaryModal } from './components/common/GlossaryModal';
+import { ShortcutHelpModal } from './components/common/ShortcutHelpModal';
 import {
   CHAPTER_NAV_ITEMS,
   DesktopSidebar,
   MobileTopBar,
   useScrollNavigation,
 } from './components/layout/Navigation';
+import { scrollToChapter, useKeyboardNav } from './hooks/useKeyboardNav';
 import { CONSTELLATION_META } from './sim/constants';
 
 const CHAPTER_ICONS = [Compass, Cpu, Globe2, Radio, ShieldCheck, Satellite];
+const CHAPTER_IDS = CHAPTER_NAV_ITEMS.map((item) => item.id);
 
 export function App() {
   const { activeId, progress } = useScrollNavigation();
   const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false);
+  const skipShortcutFocusRestoreRef = useRef(false);
+  const pendingScrollRafRef = useRef<number | null>(null);
 
-  const handleOpenGlossary = useCallback(() => setGlossaryOpen(true), []);
+  const cancelPendingChapterScroll = useCallback(() => {
+    if (
+      pendingScrollRafRef.current !== null &&
+      typeof window !== 'undefined' &&
+      typeof window.cancelAnimationFrame === 'function'
+    ) {
+      window.cancelAnimationFrame(pendingScrollRafRef.current);
+      pendingScrollRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPendingChapterScroll, [cancelPendingChapterScroll]);
+
+  const scheduleChapterScroll = useCallback(
+    (chapterId: string) => {
+      cancelPendingChapterScroll();
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        pendingScrollRafRef.current = window.requestAnimationFrame(() => {
+          pendingScrollRafRef.current = null;
+          scrollToChapter(chapterId);
+        });
+      } else {
+        scrollToChapter(chapterId);
+      }
+    },
+    [cancelPendingChapterScroll],
+  );
+
+  const handleOpenGlossary = useCallback(() => {
+    setShortcutHelpOpen(false);
+    setGlossaryOpen(true);
+  }, []);
   const handleCloseGlossary = useCallback(() => setGlossaryOpen(false), []);
+
+  const handleToggleShortcutHelp = useCallback(() => {
+    setGlossaryOpen(false);
+    setShortcutHelpOpen((prev) => !prev);
+  }, []);
+  const handleCloseShortcutHelp = useCallback(() => setShortcutHelpOpen(false), []);
+
+  const handleSelectChapterFromModal = useCallback(
+    (chapterId: string) => {
+      scheduleChapterScroll(chapterId);
+    },
+    [scheduleChapterScroll],
+  );
+
+  const handleKeyboardJumpChapter = useCallback(
+    (chapterId: string) => {
+      if (shortcutHelpOpen) {
+        skipShortcutFocusRestoreRef.current = true;
+        setShortcutHelpOpen(false);
+        scheduleChapterScroll(chapterId);
+      } else {
+        cancelPendingChapterScroll();
+        scrollToChapter(chapterId);
+      }
+    },
+    [shortcutHelpOpen, scheduleChapterScroll, cancelPendingChapterScroll],
+  );
+
+  useKeyboardNav({
+    helpOpen: shortcutHelpOpen,
+    enabled: !glossaryOpen,
+    onToggleHelp: handleToggleShortcutHelp,
+    onCloseHelp: handleCloseShortcutHelp,
+    chapterIds: CHAPTER_IDS,
+    onJumpChapter: handleKeyboardJumpChapter,
+  });
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.isComposing) {
         event.preventDefault();
+        setShortcutHelpOpen(false);
         setGlossaryOpen((prev) => !prev);
       }
     };
@@ -51,6 +125,14 @@ export function App() {
 
       {/* 独立挂载的离线中英术语速查弹窗 */}
       <GlossaryModal open={glossaryOpen} onClose={handleCloseGlossary} />
+
+      {/* 独立挂载的全局键盘快捷键帮助浮层 */}
+      <ShortcutHelpModal
+        open={shortcutHelpOpen}
+        onClose={handleCloseShortcutHelp}
+        onSelectChapter={handleSelectChapterFromModal}
+        skipRestoreFocusRef={skipShortcutFocusRestoreRef}
+      />
 
       {/* 主内容流 */}
       <main className="lg:pl-[264px]">
